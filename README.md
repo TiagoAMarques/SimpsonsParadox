@@ -2,6 +2,12 @@
 
 An interactive teaching app that illustrates Simpson's paradox using a simulated ecological survey of vegetation cover and ground-beetle abundance across three habitat conditions.
 
+## Open the app
+
+**[Launch the Simpson's paradox ecology app](https://tiagoamarques.github.io/SimpsonsParadox/)**
+
+The source code is available in this [GitHub repository](https://github.com/TiagoAMarques/SimpsonsParadox).
+
 The app contrasts:
 
 - a pooled regression that ignores habitat;
