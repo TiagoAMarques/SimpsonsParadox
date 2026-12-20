@@ -47,6 +47,16 @@ ui <- fluidPage(
       table { width: 100%; }
       th { color: #245c4b; }
       .small-note { color: #526a60; font-size: 13px; }
+      .nav-tabs { margin: 0 0 18px; border-bottom: 2px solid #cfe0d5; }
+      .nav-tabs > li > a { color: #245c4b; font-size: 16px; font-weight: 700; }
+      .nav-tabs > li.active > a, .nav-tabs > li.active > a:focus,
+      .nav-tabs > li.active > a:hover { color: #123f34; border: 2px solid #cfe0d5;
+                                       border-bottom-color: white; }
+      .model-box { background: #f7faf7; border-left: 6px solid #28785f;
+                   min-height: 225px; }
+      .model-formula { font-family: Georgia, serif; font-size: 21px; color: #123f34;
+                       padding: 10px 12px; background: #eaf3ed; border-radius: 8px; }
+      .warning-box { border-left: 7px solid #b75b35; }
       a { color: #0c6d55; }
     "))
   ),
@@ -57,6 +67,10 @@ ui <- fluidPage(
     p("A pooled analysis can tell the opposite story from every habitat-specific analysis. Explore how habitat confounding can reverse the apparent relationship between vegetation cover and ground-beetle abundance.")
   ),
 
+  tabsetPanel(
+    type = "tabs",
+    tabPanel(
+      "1. Explore the paradox",
   fluidRow(
     column(
       width = 3,
@@ -120,6 +134,71 @@ ui <- fluidPage(
       tags$li("Explain which coefficient answers a within-habitat ecological question and why." )
     ),
     p(class = "small-note", "All observations are simulated in your browser. No data are uploaded or retained.")
+  )
+    ),
+
+    tabPanel(
+      "2. Why habitat is a confounder",
+      fluidRow(
+        column(
+          width = 6,
+          div(
+            class = "card model-box",
+            h3("Model 1: habitat is ignored"),
+            div(class = "model-formula",
+                HTML("E(Beetles<sub>i</sub>) = &beta;<sub>0</sub> + &beta;<sub>1</sub> Cover<sub>i</sub>")),
+            tags$pre("lm(beetle_abundance ~ vegetation_cover, data = survey)"),
+            p("This pooled model asks whether sites with more vegetation cover tend to have more beetles, without distinguishing comparisons within habitats from differences among habitats."),
+            p(strong("Problem: "), "the cover coefficient can absorb habitat differences that have not been represented in the model.")
+          )
+        ),
+        column(
+          width = 6,
+          div(
+            class = "card model-box",
+            h3("Model 2: habitat is included"),
+            div(class = "model-formula",
+                HTML("E(Beetles<sub>i</sub>) = &beta;<sub>0</sub> + &beta;<sub>1</sub> Cover<sub>i</sub> + &gamma;<sub>h[i]</sub>")),
+            tags$pre("lm(beetle_abundance ~ vegetation_cover + habitat, data = survey)"),
+            p("This adjusted model compares sites differing in vegetation cover while holding habitat type constant. Habitat-specific intercepts represent baseline differences among habitats."),
+            p(strong("Interpretation: "), "the cover coefficient is the estimated within-habitat relationship, assumed here to have the same slope in all three habitats.")
+          )
+        )
+      ),
+      div(class = "card", plotOutput("model_comparison_plot", height = "430px")),
+      fluidRow(
+        column(
+          width = 6,
+          div(
+            class = "card",
+            h3("What changes when habitat enters the model?"),
+            tableOutput("model_comparison_table"),
+            p(class = "small-note", "The vegetation-cover estimate is the quantity to compare. A marked change after adding habitat is evidence that the pooled association was confounded.")
+          )
+        ),
+        column(
+          width = 6,
+          div(
+            class = "card warning-box",
+            h3("Why call habitat a confounder?"),
+            tags$ul(
+              tags$li("Habitat is associated with the explanatory variable: mature habitats tend to have greater vegetation cover."),
+              tags$li("Habitat also affects beetle abundance through ecological processes other than vegetation cover."),
+              tags$li("Habitat is not caused by the measured vegetation cover in this simulated ecological setting."),
+              tags$li("If habitat is omitted, its effect is partly attributed to vegetation cover, potentially reversing the estimated relationship.")
+            ),
+            uiOutput("confounding_summary")
+          )
+        )
+      ),
+      div(
+        class = "card",
+        h3("The ecological conclusion depends on the question"),
+        p(strong("Pooled question: "), "Across all sampled sites, do sites with more cover also have more beetles? This is a descriptive association, but it mixes two sources of variation."),
+        p(strong("Adjusted question: "), "Among sites in the same habitat type, how does expected beetle abundance change with vegetation cover? This is the relevant coefficient when habitat is the confounder we need to control."),
+        p("Adding habitat does not automatically prove a causal effect of vegetation cover. Other unmeasured confounders, measurement error and model assumptions still matter.")
+      )
+    )
   )
 )
 
@@ -206,6 +285,75 @@ server <- function(input, output, session) {
       check.names = FALSE
     )
   }, striped = TRUE, bordered = FALSE, spacing = "s")
+
+  output$model_comparison_plot <- renderPlot({
+    dat <- survey()
+    cols <- c("#c05a36", "#d2a72c", "#1c7a61")
+    pooled_fit <- lm(beetle_abundance ~ vegetation_cover, data = dat)
+    adjusted_fit <- lm(beetle_abundance ~ vegetation_cover + habitat, data = dat)
+    x_grid <- seq(min(dat$vegetation_cover), max(dat$vegetation_cover), length.out = 150)
+
+    old_par <- par(mfrow = c(1, 2), mar = c(4.3, 4.4, 3.2, 1))
+    on.exit(par(old_par), add = TRUE)
+
+    plot(dat$vegetation_cover, dat$beetle_abundance,
+         col = adjustcolor(cols[dat$habitat], alpha.f = 0.48), pch = 19,
+         xlab = "Vegetation cover (%)", ylab = "Ground-beetle abundance",
+         main = "Habitat ignored", bty = "l")
+    lines(x_grid, predict(pooled_fit,
+                          newdata = data.frame(vegetation_cover = x_grid)),
+          col = "#17262d", lwd = 4)
+    mtext("One pooled line", side = 3, line = 0.15, cex = 0.85, col = "#526a60")
+
+    plot(dat$vegetation_cover, dat$beetle_abundance,
+         col = adjustcolor(cols[dat$habitat], alpha.f = 0.48), pch = 19,
+         xlab = "Vegetation cover (%)", ylab = "Ground-beetle abundance",
+         main = "Habitat included", bty = "l")
+    for (i in seq_along(levels(dat$habitat))) {
+      new_dat <- data.frame(
+        vegetation_cover = x_grid,
+        habitat = factor(levels(dat$habitat)[i], levels = levels(dat$habitat))
+      )
+      lines(x_grid, predict(adjusted_fit, newdata = new_dat),
+            col = cols[i], lwd = 3)
+    }
+    legend("topleft", legend = levels(dat$habitat), col = cols,
+           lwd = 3, bty = "n", cex = 0.85)
+    mtext("Habitat-specific intercepts; common cover slope", side = 3,
+          line = 0.15, cex = 0.85, col = "#526a60")
+  })
+
+  output$model_comparison_table <- renderTable({
+    dat <- survey()
+    pooled_fit <- lm(beetle_abundance ~ vegetation_cover, data = dat)
+    adjusted_fit <- lm(beetle_abundance ~ vegetation_cover + habitat, data = dat)
+    pooled_est <- coef(pooled_fit)[["vegetation_cover"]]
+    adjusted_est <- coef(adjusted_fit)[["vegetation_cover"]]
+    data.frame(
+      Model = c("Habitat ignored", "Habitat included"),
+      Formula = c("Beetles ~ Cover", "Beetles ~ Cover + Habitat"),
+      `Estimated cover slope` = round(c(pooled_est, adjusted_est), 3),
+      `Meaning of cover slope` = c("Pooled association", "Within-habitat association"),
+      check.names = FALSE
+    )
+  }, striped = TRUE, bordered = FALSE, spacing = "s")
+
+  output$confounding_summary <- renderUI({
+    dat <- survey()
+    pooled_est <- coef(lm(beetle_abundance ~ vegetation_cover, data = dat))[["vegetation_cover"]]
+    adjusted_est <- coef(lm(beetle_abundance ~ vegetation_cover + habitat, data = dat))[["vegetation_cover"]]
+    change <- adjusted_est - pooled_est
+    tagList(
+      p(strong("For the current survey: "), sprintf(
+        "adding habitat changes the estimated cover slope from %.2f to %.2f (a change of %+.2f).",
+        pooled_est, adjusted_est, change
+      )),
+      if (sign(pooled_est) != sign(adjusted_est))
+        p(class = "reverse", "The sign reverses: this is Simpson's paradox.")
+      else
+        p(class = "good", "The sign does not reverse with these settings, although confounding may still change the magnitude.")
+    )
+  })
 
   output$verdict <- renderUI({
     s <- slopes()
